@@ -104,3 +104,5 @@ ENV/
 benchmarks/results
 # Documentation builds
 doc/source/smrt.*
+
+.DS_Store
