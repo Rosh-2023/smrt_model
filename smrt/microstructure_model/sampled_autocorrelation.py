@@ -1,21 +1,23 @@
-"""Implements the sampled autocorrelation function model. Use when no analytical form of the autocorrelation function exists but
-the values of the autocorrelation function (`acf`) are known at a series of `lag`.
+# coding: utf-8
 
-Args:
-    frac_volume (float): Fractional volume.
-    lag (array-like): Lag values.
-    acf (array-like): Autocorrelation function values at the given lags.
+"""Sampled autocorrelation function model. To use when no analytical form of the autocorrelation function but
+the values of the autocorrelation function (`acf`) is known at a series of `lag`.
+
+parameters: frac_volume, lag, acf
+
+`acf` contains the values at different `lag`. These parameters must be lists or arrays.
+
 """
 
-import warnings
-
 import numpy as np
+import warnings
 
 # local import
 from .autocorrelation import Autocorrelation
 
 
 class SampledAutocorrelation(Autocorrelation):
+
     # TODO. Make 3D
     # TODO. Think about density - currently required
     # TODO. SSA as an alternative input or calculated
@@ -25,6 +27,7 @@ class SampledAutocorrelation(Autocorrelation):
     optional_args = {}
 
     def __init__(self, params):
+
         super().__init__(params)  # don't forget this line in our classes!
 
     @property
@@ -42,9 +45,9 @@ class SampledAutocorrelation(Autocorrelation):
 
     def autocorrelation_function(self, r):
         """compute the real space autocorrelation function by interpolation of requested values from known values"""
-        if r[-1] > self.lag[-1]:
+        if(r[-1] > self.lag[-1]):
             warnings.warn("Warning: Autocorrelation function is computed out of range of known values")
 
         return np.interp(r, self.lag, self.acf)
 
-    # def ft_autocorrelation_function(self, k):
+    #def ft_autocorrelation_function(self, k):

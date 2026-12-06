@@ -1,6 +1,6 @@
 # coding: utf-8
 
-"""Compute Rayleigh scattering. This theory requires the scatterers to be smaller than the wavelength and
+""" Compute Rayleigh scattering. This theory requires the scatterers to be smaller than the wavelength and 
 the medium to be sparsely populated (eq. very low density in the case of snow).
 
 This model is only compatible with the Independent Sphere microstructure model
@@ -11,14 +11,16 @@ import numpy as np
 
 from ..core.error import SMRTError
 from ..core.globalconstants import C_SPEED
-from ..core.lib import smrt_matrix
-from .common import IsotropicScatteringMixin, rayleigh_scattering_matrix_and_angle
+from ..core.lib import smrt_matrix, len_atleast_1d
+from .common import rayleigh_scattering_matrix_and_angle, extinction_matrix
 
 
-class Rayleigh(IsotropicScatteringMixin):
-    """ """
+class Rayleigh(object):
+    """
+    """
 
     def __init__(self, sensor, layer):
+
         super().__init__()
 
         # check here the limit of the Rayleigh model
@@ -39,8 +41,8 @@ class Rayleigh(IsotropicScatteringMixin):
 
         k0 = 2 * np.pi / lmda
 
-        self._ks = f * 2 * abs((eps - e0) / (eps + 2 * e0)) ** 2 * radius**3 * abs(e0) ** 2 * k0**4
-        self.ka = f * k0 * eps.imag * abs(3 * e0 / (eps + 2 * e0)) ** 2 + (1 - f) * 2 * k0 * np.sqrt(e0).imag
+        self.ks = f * 2 * abs((eps - e0) / (eps + 2 * e0))**2 * radius**3 * e0**2 * k0**4
+        self.ka = f * 9 * k0 * eps.imag * abs(e0 / (eps + 2 * e0))**2 + (1 - f) * e0.imag * k0
 
     def basic_check(self):
         # TODO Ghi: check the microstructure model is compatible.
@@ -48,6 +50,7 @@ class Rayleigh(IsotropicScatteringMixin):
         # model of sphere with a radius can make it!
         if not hasattr(self.layer.microstructure, "radius"):
             raise SMRTError("Only microstructure_model which defined a `radius` can be used with Rayleigh scattering")
+
 
     def ft_even_phase_baseonUlaby(self, mu_s, mu_i, m_max, npol=None):
         """#
@@ -84,8 +87,8 @@ class Rayleigh(IsotropicScatteringMixin):
             P[u, u, 0] = 0
 
         if m_max >= 1:
-            sint_s = np.sqrt(1.0 - mu_s2)
-            sint_i = np.sqrt(1.0 - mu_i2)
+            sint_s = np.sqrt(1. - mu_s2)
+            sint_i = np.sqrt(1. - mu_i2)
             cossint_s = mu_s * sint_s
             cossint_i = mu_i * sint_i
 
@@ -111,7 +114,7 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, h, 2] = 0.5
             P[h, u, 2] = -0.5 * mu_i[np.newaxis, :]
 
-            P[u, v, 2] = -np.outer(mu_s, mu_i2)
+            P[u, v, 2] = - np.outer(mu_s, mu_i2)
             P[u, h, 2] = mu_s[:, np.newaxis]
             P[u, u, 2] = np.outer(mu_s, mu_i)
 
@@ -123,22 +126,27 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, u, :] = -P[h, u, :]  # minus comes from even phase function
 
         # this normalisation is compatible with the 1/4pi normalisation used for the RT equation.
-        coef = 3 * self._ks / 2  # no*fo^2 / Ks (see TsangI 3.2.49)
+        coef = 3 * self.ks / 2   # no*fo^2 / Ks (see TsangI 3.2.49)
 
         return P * coef
 
     def ft_even_phase_basedonJin(self, mu_s, mu_i, m_max, npol=None):
-        """Rayleigh phase matrix. These are the Fourier decomposed phase matrices for modes m = 0, 1, 2. It is based on
-        Y.Q. Jin
+        """Rayleigh phase matrix.
 
-        Coefficients within the phase function are::
+        These are the Fourier decomposed phase matrices for modes m = 0, 1, 2.
+        It is based on Y.Q. Jin
 
-            M  = [Pvvp  Pvhp]
-                 [Phvp  Phhp]
+        Coefficients within the phase function are:
+        ::
 
+        M  = [Pvvp  Pvhp]
+             [Phvp  Phhp]
+
+        Inputs are:
         :param m: mode for decomposed phase matrix (0, 1, 2)
         :param mu: vector of cosines of incidence angle
-        :returns: the phase matrix
+
+        Returns P: phase matrix
 
         """
         assert mu_s is mu_i  # temporary hack, to be propagated
@@ -164,13 +172,13 @@ class Rayleigh(IsotropicScatteringMixin):
         if npol > 3:
             P[h, u, 0] = 0
 
-        if npol > 3:
+        if npol > 3: 
             P[u, v, 0] = 0
             P[u, h, 0] = 0
             P[u, u, 0] = 0
 
         if m_max >= 1:
-            sint = np.sqrt(1.0 - mu2)
+            sint = np.sqrt(1. - mu2)
             cossint = mu * sint
 
             P[v, v, 1] = 2 * np.outer(cossint, cossint)
@@ -194,13 +202,13 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, h, 2] = 0.5
             P[h, u, 2] = -0.5 * mu[np.newaxis, :]  ## error of theta_i theta_s in Y.Q. Jin
 
-            P[u, v, 2] = -np.outer(mu, mu2)
+            P[u, v, 2] = - np.outer(mu, mu2)
             P[u, h, 2] = mu[:, np.newaxis]
             P[u, u, 2] = -np.outer(mu, mu)
             raise Exception("Tsang is wrong, to be check in Y.Q. Jin again")
-            P[u, u, 2] = 0  # error in Y.Q. Jin ?? According to Tsang this term is null
+            P[u, u, 2] = 0   # error in Y.Q. Jin ?? According to Tsang this term is null
 
-        if m_max >= 3:
+        if m_max >=3:
             P[:, :, 3:, :, :] = 0
 
         if npol == 3:
@@ -208,23 +216,29 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, u, :] = -P[h, u, :]  # minus comes from even phase function
 
         # this normalisation is compatible with the 1/4pi normalisation used for the RT equation.
-        coef = 3 * self._ks / 2  # no*fo^2 / Ks (see TsangI 3.2.49)
+        coef = 3 * self.ks / 2   # no*fo^2 / Ks (see TsangI 3.2.49)
 
         return P * coef
 
+
     def ft_even_phase_tsang(self, mu_s, mu_i, m_max, npol=None):
-        """Rayleigh phase matrix. These are the Fourier decomposed phase matrices for modes m = 0, 1, 2.
-        Equations are from p128 Tsang Application and Theory 200 and sympy calculations.
+        """Rayleigh phase matrix.
 
-        Coefficients within the phase function are::
+        These are the Fourier decomposed phase matrices for modes m = 0, 1, 2.
+        Equations are from p128 Tsang Application and Theory 200 and sympy calculations
 
-            M  = [P[v, v]  P[v, h] -P[v, u]]
-                 [P[h, v]  P[h, h] -P[h, u]]
-                 [P[u, v]  P[u, h] P[u, u]]
+        Coefficients within the phase function are:
+        ::
 
+        M  = [P[v, v]  P[v, h] -P[v, u]]
+             [P[h, v]  P[h, h] -P[h, u]]
+             [P[u, v]  P[u, h] P[u, u]]
+
+        Inputs are:
         :param m: mode for decomposed phase matrix (0, 1, 2)
         :param mu: vector of cosines of incidence angle
-        :returns: thephase matrix
+
+        Returns P: phase matrix
 
         """
 
@@ -258,7 +272,7 @@ class Rayleigh(IsotropicScatteringMixin):
             P[u, u, 0] = 0  # this one is not null !!! set to zero here for simplificity but is 2*outer(mu, mu)
 
         if m_max >= 1:
-            sint = np.sqrt(1.0 - mu2)
+            sint = np.sqrt(1. - mu2)
             cossint = mu * sint
 
             P[v, v, 1] = 2 * np.outer(cossint, cossint)
@@ -270,7 +284,7 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, u, 1] = 0
 
             P[u, v, 1] = 2 * P[v, u, 1].T  # does not work
-            # P[u, v, 1] = -P[u, v, 1]      # This line is needed, I don't understand why!!!!!!!!!!!!!!!!!!!
+            #P[u, v, 1] = -P[u, v, 1]      # This line is needed, I don't understand why!!!!!!!!!!!!!!!!!!!
 
             P[u, h, 1] = 0
             P[u, u, 1] = np.outer(sint, sint)
@@ -285,10 +299,10 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, u, 2] = 0.5 * mu[np.newaxis, :]
 
             P[u, v, 2] = 2 * P[v, u, 2].T
-            # P[u, v, 2] = -P[u, v, 2]      # This line is need, I don't understand why!!!!!!!!!!!!!!!!!!!
+            #P[u, v, 2] = -P[u, v, 2]      # This line is need, I don't understand why!!!!!!!!!!!!!!!!!!!
 
             P[u, h, 2] = mu[:, np.newaxis]
-            # P[u, h, 2] = -P[u, h, 2]      # This line is need, I don't understand why!!!!!!!!!!!!!!!!!!!
+            #P[u, h, 2] = -P[u, h, 2]      # This line is need, I don't understand why!!!!!!!!!!!!!!!!!!!
             P[u, u, 2] = 0
 
         if m_max >= 3:
@@ -299,7 +313,7 @@ class Rayleigh(IsotropicScatteringMixin):
             P[h, u, :] = -P[h, u, :]  # minus comes from even phase function
 
         # this normalisation is compatible with the 1/4pi normalisation used for the RT equation.
-        coef = 3 * self._ks / 2  # no*fo^2 / Ks (see TsangI 3.2.49)
+        coef = 3 * self.ks / 2   # no*fo^2 / Ks (see TsangI 3.2.49)
 
         return P * coef
 
@@ -308,9 +322,32 @@ class Rayleigh(IsotropicScatteringMixin):
     ft_even_phase = ft_even_phase_baseonUlaby
 
     def phase(self, mu_s, mu_i, dphi, npol=2):
+
         p, sin_half_scatt = rayleigh_scattering_matrix_and_angle(mu_s, mu_i, dphi, npol)
 
-        return smrt_matrix(1.5 * self._ks * p)
+        return smrt_matrix(1.5 * self.ks * p)
+
+    def ke(self, mu, npol=2):
+        """return the extinction coefficient matrix
+
+        The extinction coefficient is defined as the sum of scattering and absorption
+        coefficients. However, the radiative transfer solver requires this in matrix form,
+        so this method is called by the solver.
+
+            :param mu: 1-D array of cosines of radiation stream incidence angles
+            :param npol: number of polarizations
+            :returns ke: extinction coefficient matrix [m :sup:`-1`]
+
+            .. note::
+
+                Spherical isotropy assumed (all elements in matrix are identical).
+
+                Size of extinction coefficient matrix depends on number of radiation
+                streams, which is set by the radiative transfer solver.
+
+        """
+
+        return extinction_matrix(self.ks + self.ka, mu=mu, npol=npol)
 
     def effective_permittivity(self):
         return self._effective_permittivity
