@@ -1,56 +1,48 @@
 # coding: utf-8
 
-"""
-Contain functions to compute various permittivity of ice.
-"""
-
 from __future__ import print_function
 
 # Stdlib import
+import math
+
 # other import
 import numpy as np
 
-from ..core.error import SMRTError
-
 # local import
 # from ..core.error import SMRTError
-from ..core.globalconstants import DENSITY_OF_ICE, FREEZING_POINT
+from ..core.globalconstants import FREEZING_POINT, DENSITY_OF_ICE,C_SPEED
 from ..core.layer import layer_properties
+from ..core.error import SMRTError
 
 #
 # for developers: see note in __init__.py
-#
+#::
 
 
 @layer_properties("temperature")
 def ice_permittivity_maetzler06(frequency, temperature):
-    """
-    Calculate the complex ice dielectric constant depending on the frequency and temperature
-    based on Mätzler (2006).
+    """ Calculates the complex ice dielectric constant depending on the frequency and temperature
 
-    This is the default model used in :py:func:`smrt.inputs.make_medium.make_snow_layer()`.
+    Based on Mätzler, C. (2006). Thermal Microwave Radiation: Applications for Remote Sensing p456-461
+    This is the default model used in smrt.inputs.make_medium.make_snow_layer().
 
-    Args:
-        frequency: frequency in Hz.
-        temperature: temperature in K.
+    :param frequency: frequency in Hz
+    :param temperature: temperature in K
+    :returns: Complex permittivity of pure ice
 
-    Returns:
-        complex permittivity of pure ice.
-
-    **Usage**::
+    **Usage example**::
 
         from smrt.permittivity.ice import ice_permittivity_maetzler06
         eps_ice = ice_permittivity_maetzler06(frequency=18e9, temperature=270)
 
-    Note:
-        Ice permittivity is automatically calculated in :py:func:`smrt.inputs.make_medium.make_snow_layer()` and is not set by
-        the electromagnetic model module. An alternative to ``ice_permittivity_maetzler06`` may be specified as an argument to the
-        make_snow_layerfunction. The usage example is provided for external reference or testing purposes.
+    .. note::
 
-    References:
-        Mätzler, C. (2006). Thermal Microwave Radiation: Applications for Remote Sensing p456-461,
-        https://doi.org/10.1049/PBEW052E
-    """
+        Ice permittivity is automatically calculated in smrt.inputs.make_medium.make_snow_layer() and
+        is not set by the electromagnetic model module. An alternative
+        to ice_permittivity_maetzler06 may be specified as an argument to the make_snow_layer 
+        function. The usage example is provided for external reference or testing purposes.
+
+"""
 
     freqGHz = frequency / 1e9
 
@@ -62,41 +54,124 @@ def ice_permittivity_maetzler06(frequency, temperature):
     Ereal = 3.1884 + 9.1e-4 * tempC
 
     theta = 300.0 / temperature - 1.0
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
 
     B1 = 0.0207
     B2 = 1.16e-11
-    b = 335.0
-    deltabeta = np.exp(-9.963 + 0.0372 * tempC)
-    betam = (B1 / temperature) * (np.exp(b / temperature) / ((np.exp(b / temperature) - 1) ** 2)) + B2 * freqGHz**2
+    b = 335.
+    deltabeta = math.exp(- 9.963 + 0.0372 * tempC)
+    betam = (B1 / temperature) * (math.exp(b / temperature) / ((math.exp(b / temperature) - 1)**2)) + B2 * freqGHz**2
     beta = betam + deltabeta
 
     Eimag = alpha / freqGHz + beta * freqGHz
 
     return Ereal + 1j * Eimag
 
+@layer_properties("temperature","fraction_dust","dust_permittivity")
+def ice_permittivity_dirty(frequency, temperature, fraction_dust, dust_permittivity):
+    """ Calculates the complex ice dielectric constant depending on the frequency and temperature and dust content. 
+    The dust permittivity is given as input and depends on its composition. 
+    Use Maxwell-Garnett mixing rule. 
+
+    :param frequency: frequency in Hz
+    :param temperature: temperature in K
+    :param percent_dust: percent dust
+    :param dust_permittivity: permittivity of the pure dust material
+    :returns: Complex permittivity of pure ice
+
+    **Usage example**::
+
+        from smrt.permittivity.ice import ice_permittivity_maetzler06
+        eps_ice = ice_permittivity_maetzler06(frequency=18e9, temperature=270)
+
+    .. note::
+
+        Ice permittivity is automatically calculated in smrt.inputs.make_medium.make_snow_layer() and
+        is not set by the electromagnetic model module. An alternative
+        to ice_permittivity_maetzler06 may be specified as an argument to the make_snow_layer 
+        function. The usage example is provided for external reference or testing purposes.
+
+"""
+
+    #permittivity of pure water ice
+    freqGHz = frequency / 1e9
+
+    '''if temperature<100:
+        Ereal_ice = 3.1 #for low temperatures as described in Matzler (2006)
+    else:
+        Ereal_ice = 3.1884 + 9.1e-4 * (temperature - FREEZING_POINT)
+'''
+    if temperature<100: 
+        Ereal_ice = 3.1 #for low temperatures as described in Matzler (2006)
+    elif 100<=temperature<243:
+        y_243 = 3.1884 + 9.1e-4 * (243- FREEZING_POINT)
+        Ereal_ice = (y_243-3.1)/(243-100)*temperature+3.1-(y_243-3.1)/(243-100)*100
+    else:
+        Ereal_ice = 3.1884 + 9.1e-4 * (temperature - FREEZING_POINT)
+    theta = 300.0 / temperature - 1.0
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
+
+    B1 = 0.0207
+    B2 = 1.16e-11
+    b = 335.
+    deltabeta = math.exp(- 9.963 + 0.0372 * (temperature - FREEZING_POINT))
+    betam = (B1 / temperature) * (math.exp(b / temperature) / ((math.exp(b / temperature) - 1)**2)) + B2 * freqGHz**2
+    beta = betam + deltabeta
+
+    Eimag_ice = alpha / freqGHz + beta * freqGHz
+
+    E_ice = Ereal_ice + 1j * Eimag_ice
+
+    #e_final = E_ice + 3*fraction_dust*E_ice * (dust_permittivity-E_ice) / (dust_permittivity+2*E_ice-fraction_dust*(dust_permittivity-E_ice))
+    #polder van santen or Brugmann 
+    frac_volume=1-fraction_dust 
+    
+    a_quad = 2.
+    b_quad = E_ice - 2 * dust_permittivity - 3. * frac_volume * (E_ice - dust_permittivity)
+    c_quad = - E_ice * dust_permittivity
+    
+    e_final=(-b_quad + np.sqrt(b_quad**2 - 4. * a_quad * c_quad)) / (2. * a_quad)
+    
+
+
+
+    return e_final
+
+
+
+
+
+@layer_properties("fraction_dust","dust_permittivity")
+def ice_permittivity_Cuzzi_et_al_1980(frequency, fraction_dust, dust_permittivity):
+    '''
+    From the theoritical curve at 100 K (Whalley and Labbe (1969)) for water ice 
+    In Table 1 of DOI:  10.1016/0019-1035(80)90137-2
+    '''
+    wavelength_in_cm = (C_SPEED/frequency)*100 #cm 
+    refractive_index = 1.78+1j*(7.5e-5/wavelength_in_cm)
+    E_ice=refractive_index**2
+
+    
+    #polder van santen or Brugmann 
+    frac_volume=1-fraction_dust 
+    
+    a_quad = 2.
+    b_quad = E_ice - 2 * dust_permittivity - 3. * frac_volume * (E_ice - dust_permittivity)
+    c_quad = - E_ice * dust_permittivity
+    
+    e_final=(-b_quad + np.sqrt(b_quad**2 - 4. * a_quad * c_quad)) / (2. * a_quad)
+    
+    return e_final
+
+
+
 
 @layer_properties("temperature")
 def ice_permittivity_maetzler98(frequency, temperature):
-    """
-    Compute permittivity of ice (accounting for ionic impurities in ice?), equations from Hufford (1991)
-    as given in Mätzler (1998).
+    """computes permittivity of ice (accounting for ionic impurities in ice?), equations from Hufford (1991) as given in Maetzler (1998): 'Microwave properties of ice and snow', in B. Schmitt et al. (eds.): 'Solar system ices', p. 241-257, Kluwer.
 
-    Args:
-        temperature: ice temperature in K.
-        frequency: Frequency in Hz.
-
-    Returns:
-        complex permittivity of pure ice.
-
-    References:
-        Hufford, G. A model for the complex permittivity of ice at frequencies below 1 THz. Int J Infrared Milli
-        Waves 12, 677–682 (1991). https://doi.org/10.1007/BF01008898
-
-        Mätzler, C. (1998). Microwave Properties of Ice and Snow. In: Schmitt, B., De Bergh, C., Festou, M. (eds)
-        Solar System Ices. Astrophysics and Space Science Library, vol 227. Springer, Dordrecht.
-        https://doi.org/10.1007/978-94-011-5252-5_10
-    """
+    :param temperature: ice temperature in K
+    :param frequency: Frequency in Hz"""
 
     tempC = temperature - FREEZING_POINT
 
@@ -107,9 +182,10 @@ def ice_permittivity_maetzler98(frequency, temperature):
     epi = 3.1884 + 9.1e-4 * tempC
 
     # The Hufford model for the imaginary part:
-    theta = 300.0 / temperature - 1.0
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
-    beta = (0.502 - 0.131 * theta / (1 + theta)) * 1e-4 + (0.542e-6 * ((1 + theta) / (theta + 0.0073)) ** 2)
+    theta = 300. / temperature - 1.
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
+    beta = (0.502 - 0.131 * theta / (1 + theta)) * 1e-4 + \
+        (0.542e-6 * ((1 + theta) / (theta + 0.0073))**2)
 
     epii = (alpha / f) + (beta * f)
     return epi + epii * 1j
@@ -117,30 +193,26 @@ def ice_permittivity_maetzler98(frequency, temperature):
 
 @layer_properties("temperature")
 def ice_permittivity_maetzler87(frequency, temperature):
-    """
-    Calculate the complex ice dielectric constant depending on the frequency and temperature
-    based on Mätzler, C. and Wegmüller (1987).
+    """ Calculates the complex ice dielectric constant depending on the frequency and temperature
 
-    Args:
-        frequency: frequency in Hz.
-        temperature: temperature in K.
+    Based on Mätzler, C. and Wegmüller (1987). Dielectric properties of fresh-water ice at microwave frequencies.
+    J. Phys. D: Appl. Phys. 20 (1987) 1623-1630.
 
-    Returns:
-        complex permittivity of pure ice.
+    :param frequency: frequency in Hz
+    :param temperature: temperature in K
+    :returns: Complex permittivity of pure ice
 
-    **Usage**::
+    **Usage example**::
 
         from smrt.permittivity.ice import ice_permittivity_maetzler87
         eps_ice = ice_permittivity_maetzler87(frequency=18e9, temperature=270)
 
-    Note:
+    .. note::
+
         This is only suitable for testing at -5 deg C and -15 deg C. If used at other temperatures
         a warning will be displayed.
 
-    References:
-        Mätzler, C. and Wegmüller (1987). Dielectric properties of fresh-water ice at microwave frequencies.
-        J. Phys. D: Appl. Phys. 20, 1623-1630. https://doi.org/10.1088/0022-3727/20/12/013
-    """
+"""
 
     import warnings
 
@@ -165,37 +237,29 @@ def ice_permittivity_maetzler87(frequency, temperature):
     # Equation 13
     Eimag = A / freqGHz + B * freqGHz**C
     # Issue warning if temperature different from values in paper
-    if temperature not in [FREEZING_POINT - 5, FREEZING_POINT - 15]:
-        warnings.warn(
-            "Strictly, this permittivity formulation was proposed for -5 and -15 deg C. It is recommended to use another "
-            "formulation if this is not for testing purpose"
-        )
+    if temperature not in [FREEZING_POINT-5, FREEZING_POINT-15]:
+        warnings.warn("Strictly, this permittivity formulation was proposed for -5 and -15 deg C. It is recommended to use another formulation if this is not for testing purpose")
 
     return Ereal + Eimag * 1j
 
 
 @layer_properties("temperature")
 def ice_permittivity_tiuri84(frequency, temperature):
-    """
-    Calculate the complex ice dielectric constant depending on the frequency and temperature
-    based on Tiuri et al. (1984).
+    """ Calculates the complex ice dielectric constant depending on the frequency and temperature
 
-    Args:
-        frequency: frequency in Hz.
-        temperature: temperature in K.
+    Based on Tiuri et al. (1984). The Complex Dielectric Constant of Snow at Microwave Frequencies.
+    IEEE Journal of Oceanic Engineering, vol. 9, no. 5., pp. 377-382
 
-    Returns:
-        complex permittivity of pure ice.
+    :param frequency: frequency in Hz
+    :param temperature: temperature in K
+    :returns: Complex permittivity of pure ice
 
-    **Usage**::
+    **Usage example**::
 
         from smrt.permittivity.ice import ice_permittivity_tiuri84
         eps_ice = ice_permittivity_tiuri84(frequency=1.9e9, temperature=250)
 
-    References:
-        Tiuri et al. (1984). The Complex Dielectric Constant of Snow at Microwave Frequencies.
-        IEEE Journal of Oceanic Engineering, vol. 9, no. 5., pp. 377-382. https://doi.org/10.1109/JOE.1984.1145645.
-    """
+"""
 
     tempC = temperature - FREEZING_POINT
 
@@ -209,12 +273,9 @@ def ice_permittivity_tiuri84(frequency, temperature):
     Ereal = 1 + 1.7 * density_gm3 + 0.7 * density_gm3**2
 
     # Eq (6) - Imaginary part
-    Eimag = (
-        1.59e6
-        * (0.52 * density_gm3 + 0.62 * density_gm3**2)
-        * (frequency**-1 + 1.23e-14 * frequency**0.5)
-        * np.exp(0.036 * tempC)
-    )
+    Eimag = 1.59e6 * \
+        (0.52 * density_gm3 + 0.62*density_gm3**2) * \
+        (frequency**-1 + 1.23e-14 * frequency**.5) * math.exp(0.036 * tempC)
 
     return Ereal + 1j * Eimag
 
@@ -235,8 +296,10 @@ def _ice_permittivity_HUT(frequency, temperature):
 
     # Real part: from Mätzler and Wegmuller (1987)
 
+    
+
     if np.any(temperature > 273):
-        raise SMRTError("The ice temperature must be lower or equal to 273.0 K")
+        raise SMRTError(f"The ice temperature must be lower or equal to 273.0 K")
 
     real_permittivity_ice = 3.1884 + 9.1e-4 * (temperature - 273.0)
 
@@ -244,10 +307,9 @@ def _ice_permittivity_HUT(frequency, temperature):
     # NB frequencies in original equations are in GHz, here in Hz.
     freqGHz = frequency * 1e-9
     theta = (300.0 / temperature) - 1.0  # Floats needed for correct calculation in py2.7 but not needed in 3.x
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
-    beta = (0.0207 / temperature) * (np.exp(335.0 / temperature) / (np.exp(335.0 / temperature) - 1.0) ** 2) + (
-        1.16e-11 * (freqGHz) ** 2 + np.exp(-10.02 + 0.0364 * (temperature - 273.0))
-    )
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
+    beta = (0.0207 / temperature) * (math.exp(335.0 / temperature) / (math.exp(335.0 / temperature) - 1.0)**2) + (
+        1.16e-11 * (freqGHz)**2 + math.exp(-10.02 + 0.0364 * (temperature - 273.0)))
     imag_permittivity_ice = alpha / freqGHz + beta * freqGHz
 
     return real_permittivity_ice + 1j * imag_permittivity_ice
@@ -274,10 +336,9 @@ def _ice_permittivity_DMRTML(frequency, temperature):
     # NB frequencies in original equations are in GHz, here in Hz.
     freqGHz = frequency * 1e-9
     theta = (300.0 / temperature) - 1.0  # Floats needed for correct calculation in py2.7 but not needed in 3.x
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
-    beta = (0.0207 / temperature) * (np.exp(335.0 / temperature) / (np.exp(335.0 / temperature) - 1.0) ** 2) + (
-        1.16e-11 * (freqGHz) ** 2 + np.exp(-9.963 + 0.0372 * (temperature - 273.16))
-    )
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
+    beta = (0.0207 / temperature) * (math.exp(335.0 / temperature) / (math.exp(335.0 / temperature) - 1.0)**2) + (
+        1.16e-11 * (freqGHz)**2 + math.exp(-9.963 + 0.0372 * (temperature - 273.16)))
     imag_permittivity_ice = alpha / freqGHz + beta * freqGHz
 
     return real_permittivity_ice + 1j * imag_permittivity_ice
@@ -305,59 +366,11 @@ def _ice_permittivity_MEMLS(frequency, temperature, salinity):
     # NB frequencies in original equations are in GHz, here in Hz.
     freqGHz = frequency * 1e-9
     theta = (300.0 / temperature) - 1.0  # Floats needed for correct calculation in py2.7 but not needed in 3.x
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
-    beta = (0.0207 / temperature) * (np.exp(335.0 / temperature) / (np.exp(335.0 / temperature) - 1.0) ** 2) + (
-        1.16e-11 * (freqGHz) ** 2 + np.exp(-9.963 + 0.0372 * (temperature - 273.0))
-    )
+    alpha = (0.00504 + 0.0062 * theta) * math.exp(-22.1 * theta)
+    beta = (0.0207 / temperature) * (math.exp(335.0 / temperature) / (math.exp(335.0 / temperature) - 1.0)**2) + (
+        1.16e-11 * (freqGHz)**2 + math.exp(-9.963 + 0.0372 * (temperature - 273.0)))
     # Salinity modifications from equations 5.36 and 5.37 in Mätzler (2006)
-    salinity_effect = 1866.0 * np.exp(-0.317 * freqGHz) + (72.2 + 6.02 * freqGHz) * (273.16 - temperature)
+    salinity_effect = 1866.0 * math.exp(-0.317 * freqGHz) + (72.2 + 6.02 * freqGHz) * (273.16 - temperature)
     imag_permittivity_ice = alpha / freqGHz + beta * freqGHz + salinity / (0.013 * salinity_effect)
-
-    return real_permittivity_ice + 1j * imag_permittivity_ice
-
-
-@layer_properties("temperature")
-def ice_permittivity_hufford91_maetzler87(frequency, temperature):
-    """
-    Calculate the complex ice dielectric constant depending on the frequency and temperature with the real part of
-    permittivity follows Mätzler and Wegmuller (1987) and the imaginary part is based on Hufford 1991.
-
-    Note:
-        The Hufford model is derived for frequencies up to 1000 GHz and temperatures from -40°C to 0°C. This gives
-        exact agreement with the MEMLS_ice model version used in Rückert et al. (2023).
-
-    Args:
-        frequency: Frequency in Hz.
-        temperature: ice temperature in K.
-
-    Returns:
-        complex permittivity of pure ice.
-
-    References:
-        Hufford, G. A model for the complex permittivity of ice at frequencies below 1 THz. Int J Infrared Milli
-        Waves 12, 677–682 (1991). https://doi.org/10.1007/BF01008898
-
-        Mätzler, C. and Wegmüller (1987). Dielectric properties of fresh-water ice at microwave frequencies.
-        J. Phys. D: Appl. Phys. 20, 1623-1630. https://doi.org/10.1088/0022-3727/20/12/013
-
-        Rückert, J., Huntemann, M., Tonboe, RT., and Spreen, G., (2023). Modeling Snow and Ice Microwave Emissions in the
-        Arctic for a Multi-Parameter Retrieval of Surface and Atmospheric Variables From Microwave Radiometer Satellite Data,
-        Earth and Space Scienc, 10(10), https://doi.org/10.1029/2023EA003177
-    """
-
-    # Raise exception if temperature is zero
-    if np.any(temperature > FREEZING_POINT):
-        raise SMRTError(f"The ice temperature must be lower or equal to {FREEZING_POINT}K")
-
-    # Real part: from Mätzler and Wegmuller (1987)
-    real_permittivity_ice = 3.1884 + 9.1e-4 * (temperature - 273.0)
-
-    # frequencies in original equations are in GHz, here in Hz.
-    freqGHz = frequency * 1e-9
-    # Equations 4, 6,7,11 in Hufford 1991:
-    theta = 300 / temperature - 1.0
-    alpha = (0.00504 + 0.0062 * theta) * np.exp(-22.1 * theta)
-    beta = ((0.502 - 0.131 * theta) / (1 + theta)) * 1e-4 + (0.542e-6 * ((1 + theta) / (theta + 0.0073)) ** 2)
-    imag_permittivity_ice = (alpha / freqGHz) + (beta * freqGHz)
 
     return real_permittivity_ice + 1j * imag_permittivity_ice

@@ -1,67 +1,59 @@
-"""
-Provide the coherent flat pseudo-interface, as in MEMLS.
 
-This interface is obtained by collapsing one layer and two interfaces into a single interface. Scattering in the layer is neglected.
+
+"""
+Implement the coherent flat pseudo-interface, as in MEMLS. This interface is obtained by collapsing one layer and two interfaces into a single interface. Scattering in the layer is neglected.
+
+
 """
 
 import numpy as np
-
-from smrt.core.error import SMRTError
-from smrt.core.fresnel import fresnel_coefficients
 from smrt.core.globalconstants import C_SPEED
-from smrt.core.lib import abs2, smrt_matrix
+from smrt.core.lib import smrt_matrix, abs2
+from smrt.core.fresnel import fresnel_coefficients
+from smrt.core.error import SMRTError
 
 
-def process_coherent_layers(snowpack, emmodel_list, effective_permittivity, sensor):
-    wave_phase = [
-        sensor.wavenumber * np.sqrt(eps_eff).real * lay.thickness
-        for lay, eps_eff in zip(snowpack.layers, effective_permittivity)
-    ]
+def process_coherent_layers(snowpack, emmodel_list, sensor):
 
-    coherent_layers = np.array(wave_phase) < 3 * np.pi / 4
+    effective_permittivity = [em.effective_permittivity() for em in emmodel_list]
+    phase = [sensor.wavenumber * np.sqrt(eps_eff).real * lay.thickness for lay, eps_eff in zip(snowpack.layers, effective_permittivity)]
 
-    if np.any(coherent_layers):
-        snowpack = snowpack.shallow_copy()
+    coherent_layers = np.array(phase) < 3 * np.pi / 4
 
-        if coherent_layers[-1]:
-            raise SMRTError("The last layer is coherent, this is not supported")
+    if not np.any(coherent_layers):
+        return snowpack, emmodel_list
 
-        # print("process_coherent_layers (in dev, use for testing only) # coherent layers:", np.sum(coherent_layers))
+    snowpack = snowpack.copy()
 
-        for l in np.flatnonzero(coherent_layers[:-1])[
-            ::-1
-        ]:  # reverse the processing to safely delete the snowpack layer and interface
-            print("coherent layer:", l)
-            if coherent_layers[l - 1]:
-                raise SMRTError("Two sucessive layers are coherent, this is not yet supported")
-            # create a coherent interface
-            coherent_interface = CoherentFlat(
-                snowpack.interfaces[l : l + 2],
-                snowpack.layers[l],
-                effective_permittivity[l],
-            )
-            # set the next interface to coherent
-            snowpack.interfaces[l + 1] = coherent_interface
-            # delete the layer to be deleted
-            snowpack.delete_layer(l)  # delete layer and interface l
-            emmodel_list.pop(l)
-            effective_permittivity = np.delete(effective_permittivity, l)
+    if coherent_layers[-1]:
+        raise SMRTError("The last layer is coherent, this is not supported")
 
-    return snowpack, emmodel_list, effective_permittivity
+    print("process_coherent_layers (in dev, use for testing only) # coherent layers:", np.sum(coherent_layers))
+
+    for l in np.flatnonzero(coherent_layers[:-1])[::-1]:  # reverse the processing to safely delete the snowpack layer and interface
+        print("coherent layer:", l)
+        if coherent_layers[l - 1]:
+            raise SMRTError("Two sucessive layers are coherent, this is not yet supported")
+        # create a coherent interface
+        coherent_interface = CoherentFlat(snowpack.interfaces[l:l + 2], snowpack.layers[l], effective_permittivity[l])
+        # set the next interface to coherent
+        snowpack.interfaces[l + 1] = coherent_interface
+        # delete the layer to be deleted
+        snowpack.delete(l)  # delete layer and interface l
+        emmodel_list.pop(l)
+
+    return snowpack, emmodel_list
 
 
 class CoherentFlat(object):
-    """
-    Implement a flat interface (coherent).
+    """A flat surface. The reflection is in the specular direction and the coefficient is calculated with the Fresnel coefficients
 
-    The reflection is in the specular direction and the coefficient is calculated with the Fresnel coefficients.
-
-    """
-
+"""
     args = []
     optional_args = {}
 
     def __init__(self, interfaces, layer, permittivity):
+
         super().__init__()
 
         self.interfaces = interfaces  # (interface_above, interface_below)
@@ -69,22 +61,16 @@ class CoherentFlat(object):
         self.permittivity = permittivity
 
     def specular_reflection_matrix(self, frequency, eps_1, eps_2, mu1, npol):
-        """
-        Compute the reflection coefficients.
+        """compute the reflection coefficients for an array of incidence angles (given by their cosine)
+           in medium 1. Medium 2 is where the beam is transmitted.
 
-        Coefficients are calculated for an array of incidence angles (given by their cosine) in medium 1. Medium 2 is where the
-        beam is transmitted.
+        :param eps_1: permittivity of the medium where the incident beam is propagating.
+        :param eps_2: permittivity of the other medium.
+        :param mu1: array of cosine of incident angles.
+        :param npol: number of polarization.
 
-        Args:
-            frequency: Frequency of the incident wave.
-            eps_1: Permittivity of the medium where the incident beam is propagating.
-            eps_2: Permittivity of the other medium.
-            mu1: Array of cosine of incident angles.
-            npol: Number of polarization.
-
-        Returns:
-            The reflection matrix.
-        """
+        :return: the reflection matrix
+"""
 
         R01_v, R01_h, R1t_v, R1t_h, exp_kd, exp_2kd, mu_t = self._prepare_computation(frequency, eps_1, eps_2, mu1)
 
@@ -97,7 +83,7 @@ class CoherentFlat(object):
         reflection_coefficients[1] = abs2(R_h)
 
         if npol >= 3:
-            reflection_coefficients[2] = (R_v * np.conj(R_h)).real  # TsangI  Eq 7.2.93
+            reflection_coefficients[2] = (R_v * np.conj(R_h)).real   # TsangI  Eq 7.2.93
 
         return reflection_coefficients
 
@@ -105,21 +91,17 @@ class CoherentFlat(object):
         return smrt_matrix(0)
 
     def coherent_transmission_matrix(self, frequency, eps_1, eps_2, mu1, npol):
-        """
-        Compute the transmission coefficients.
+        """compute the transmission coefficients for the azimuthal mode m
+           and for an array of incidence angles (given by their cosine)
+           in medium 1. Medium 2 is where the beam is transmitted.
 
-        Coefficients are calculated for an array of incidence angles (given by their cosine) in medium 1. Medium 2 is where the
-        beam is transmitted.
-        Args:
-            frequency: Frequency of the incident wave.
-            eps_1: Permittivity of the medium where the incident beam is propagating.
-            eps_2: Permittivity of the other medium.
-            mu1: Array of cosine of incident angles.
-            npol: Number of polarization.
+        :param eps_1: permittivity of the medium where the incident beam is propagating.
+        :param eps_2: permittivity of the other medium.
+        :param mu1: array of cosine of incident angles.
+        :param npol: number of polarization.
 
-        Returns:
-            The transmission matrix.
-        """
+        :return: the transmission matrix
+"""
 
         R01_v, R01_h, R1t_v, R1t_h, exp_kd, exp_2kd, mu_t = self._prepare_computation(frequency, eps_1, eps_2, mu1)
 
@@ -142,6 +124,7 @@ class CoherentFlat(object):
         return transmission_coefficients
 
     def _prepare_computation(self, frequency, eps_1, eps_2, mu1):
+
         # convert to Tsang's notation. See TsangI, pages 207, Eq. 5.2.14
         eps_0 = eps_1
         eps_1 = self.permittivity

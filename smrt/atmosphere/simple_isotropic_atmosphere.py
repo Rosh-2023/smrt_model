@@ -1,32 +1,32 @@
 # coding: utf-8
-"""
-Implements an isotropic atmosphere with prescribed frequency-dependent emission (up and down) and transmittance.
+"""Implement an isotropic atmosphere with prescribed frequency-dependent emission (up and down) and transmittivity.
 
  TB and transmissivity can be specified as a constant, or a frequency-dependent dictionary
 
- To make an atmosphere, it is recommended to use the helper function :py:func:`~smrt.inputs.make_model.make_atmosphere`.
+ To make an atmosphere, it is recommended to use the helper function :py:func:`~smrt.atmosphere.simple_isotropic_atmosphere.make_atmosphere`.
 
 
 Examples::
 
-    # The full path import is required
-    from smrt import make_atmosphere
+    # the full path import is required
+    from smrt.atmosphere.simple_isotropic_atmosphere import make_atmosphere
 
     # Constant
-    atmos = make_atmosphere("simple_isotopic_atmosphere", tb_down=20., tb_up=6., transmittance=1)
+    atmos = make_atmosphere(tbdown=20., tbup=6., trans=1)
 
     # Frequency-dependent
-    atmos = make_atmosphere("simple_isotopic_atmosphere", tb_down={10e9: 15.2, 21e9: 23.5})
+    atmos = make_atmosphere(tbdown={10e9: 15.2, 21e9: 23.5})
+
 """
 
 # Stdlib import
-from warnings import warn
+
 
 # other import
 import numpy as np
 
 # local import
-from ..core.atmosphere import AtmosphereBase, AtmosphereResult
+from ..core.atmosphere import AtmosphereBase
 
 #
 # For the developers:
@@ -35,40 +35,38 @@ from ..core.atmosphere import AtmosphereBase, AtmosphereResult
 # The implementation below is independent of the propagation angle
 #
 
+def make_atmosphere(tbdown=0, tbup=0, trans=1):
 
-def make_atmosphere(tb_down=0, tb_up=0, transmittance=1):
-    """
-    Construct an atmosphere instance.
+    """ Construct an atmosphere instance.
 
-    Args:
-        tb_down:  (Default value = 0)
-        tb_up:  (Default value = 0)
-        transmittance:  (Default value = 1)
     """
-    warn(
-        """This function 'make_atmosphere' is going to be depreciated. Use smrt.inputs.make_medium.make_atmosphere or the
-short cut smrt.make_atmosphere instead.""",
-        DeprecationWarning,
-    )
 
     # create the instance
-    return SimpleIsotropicAtmosphere(tb_down=tb_down, tb_up=tb_up, transmittance=transmittance)
+    return SimpleIsotropicAtmosphere(tbdown=tbdown, tbup=tbup, trans=trans)
 
 
 class SimpleIsotropicAtmosphere(AtmosphereBase):
-    def __init__(self, tb_down=0.0, tb_up=0.0, transmittance=1.0):
-        self.constant_tbdown = tb_down
-        self.constant_tbup = tb_up
-        self.constant_trans = transmittance
 
-    def run(self, frequency, costheta, npol):
-        def create_array(x):
-            if isinstance(x, dict):
-                x = x[frequency]
-            return np.full((npol, len(costheta)), x)
+    def __init__(self, tbdown=0, tbup=0, trans=1):
 
-        return AtmosphereResult(
-            tb_down=create_array(self.constant_tbdown),
-            tb_up=create_array(self.constant_tbup),
-            transmittance=create_array(self.constant_trans),
-        )
+        self.constant_tbdown = tbdown
+        self.constant_tbup = tbup
+        self.constant_trans = trans
+
+    def tbdown(self, frequency, costheta, npol):
+        if isinstance(self.constant_tbdown, dict):
+            return np.full(len(costheta) * npol, self.constant_tbdown[frequency], dtype=np.float32)
+        else:
+            return np.full(len(costheta) * npol, self.constant_tbdown, dtype=np.float32)
+
+    def tbup(self, frequency, costheta, npol):
+        if isinstance(self.constant_tbup, dict):
+            return np.full(len(costheta) * npol, self.constant_tbup[frequency], dtype=np.float32)
+        else:
+            return np.full(len(costheta) * npol, self.constant_tbup, dtype=np.float32)
+
+    def trans(self, frequency, costheta, npol):
+        if isinstance(self.constant_trans, dict):
+            return np.full(len(costheta) * npol, self.constant_trans[frequency], dtype=np.float32)
+        else:
+            return np.full(len(costheta) * npol, self.constant_trans, dtype=np.float32)

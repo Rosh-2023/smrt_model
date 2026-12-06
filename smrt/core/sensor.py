@@ -1,172 +1,126 @@
 # coding: utf-8
 
-"""
-This module defines the configuration for sensors used in radiative transfer simulations. The sensor configuration
-includes all the information describing the sensor viewing geometry (incidence, ...) and operating parameters
-(frequency, polarization, ...). The easiest and recommended way to create a :py:class:`Sensor` instance is to use one of
-the convenience functions such as :py:func:`~smrt.inputs.sensor_list.passive`,
-:py:func:`~smrt.inputs.sensor_list.active`, :py:func:`~smrt.inputs.sensor_list.amsre`, etc. Adding a function for a new
-or unlisted sensor can be done in :py:mod:`~smrt.inputs.sensor_list` if the sensor is common and of general interest.
+"""The sensor configuration includes all the information describing the sensor viewing geometry (incidence, ...) 
+and operating parameters (frequency, polarization, ...). The easiest and recommended way to create a :py:class:`Sensor` instance is 
+to use one of the convenience functions such as :py:func:`~smrt.inputs.sensor_list.passive`, :py:func:`~smrt.inputs.sensor_list.active`, :py:func:`~smrt.inputs.sensor_list.amsre`, etc.
+Adding a function for a new or unlisted sensor can be done in :py:mod:`~smrt.inputs.sensor_list` if the sensor is common and of general interest.
 Otherwise, we recommend to add these functions in your own files (outside of smrt directories).
+
 """
 
 import copy
 from collections.abc import Sequence
-
 import numpy as np
-
 from ..core.globalconstants import C_SPEED
+
 
 # local import
 from .error import SMRTError, smrt_warn
 
 
 def passive(frequency, theta, polarization=None, channel_map=None, name=None):
-    """
-    Return a generic configuration for passive microwave sensor.
+    """ Generic configuration for passive microwave sensor.
 
     Return a :py:class:`Sensor` for a microwave radiometer with given frequency, incidence angle and polarization
 
-    Args:
-        frequency: frequency in Hz
+    :param frequency: frequency in Hz
+    :param theta: viewing angle or list of viewing angles in degrees from vertical. Note that some RT solvers compute all
+        viewing angles whatever this configuration because it is internally needed part of the multiple scattering calculation.
+        It it therefore often more efficient to call the model once with many viewing angles instead of calling it many times
+        with a single angle.
+    :param polarization: H and/or V polarizations. Both polarizations is the default. Note that most RT solvers compute all
+        the polarizations whatever this configuration because the polarizations are coupled in the RT equation.
+    :type polarization: list of characters
+    :param channel_map: map channel names (keys) to configuration (values). A configuration is a dict with frequency, polarization and other
+        such parameters to be used by Result to select the results.
+    :type channel_map: dict 
+    :param name: name of the sensor
+    :type name: string
 
-        theta: viewing angle or list of viewing angles in degrees from vertical. Note that some RT solvers compute all
-            viewing angles whatever this configuration because it is internally needed part of the multiple scattering
-            calculation. It it therefore often more efficient to call the model once with many viewing angles instead of
-            calling it many times with a single angle.
+    :returns: :py:class:`Sensor` instance
 
-        polarization: H and/or V polarizations. Both polarizations is the default. Note that most RT solvers compute all
-            the polarizations whatever this configuration because the polarizations are coupled in the RT equation.
+    **Usage example:**
 
-        channel_map: map channel names (keys) to configuration (values). A configuration is a dict with
-            frequency, polarization and other such parameters to be used by Result to select the results. (Default value
-            = None)
+    ::
 
-        name: name of the sensor (Default value = None)
+        from smrt import sensor_list
+        radiometer = sensor_list.passive(18e9, 50)
+        radiometer = sensor_list.passive(18e9, 50, "V")
+        radiometer = sensor_list.passive([18e9,36.5e9], [50,55], ["V","H"])
 
-    Returns:
-        py:class:`Sensor` instance
-
-        **Usage example:**
-
-        ::
-
-        from smrt import sensor_list radiometer = sensor_list.passive(18e9, 50) radiometer = sensor_list.passive(18e9,
-        50, "V") radiometer = sensor_list.passive([18e9,36.5e9], [50,55], ["V","H"])
     """
 
     if polarization is None:
-        polarization = ["V", "H"]
+        polarization = ['V', 'H']
 
-    sensor = Sensor(
-        frequency,
-        None,
-        theta,
-        None,
-        None,
-        polarization,
-        channel_map=channel_map,
-        name=name,
-    )
+    sensor = Sensor(frequency, None, theta, None, None, polarization, channel_map=channel_map, name=name)
 
     sensor.basic_checks()
 
     return sensor
 
 
-def channel_map_for_radar(frequency=None, polarization="HV", order="fp"):
+def channel_map_for_radar(frequency=None, polarization='HV', order='fp'):
     """
-    Create a channel map for radar sensors.
-
-    Args:
-        frequency:  frequency
-        polarization:  polarization
-        order:  order of the channels
-
-    Returns:
-        name of the channels is in GHz with leading 0 if necessary.
-        The polarization is after the frequency if order is 'fp' and before if order is 'pf'.
-    """
+    return a channel_map to convert channel name to frequency and polarization. This function assumes the frequency is coded as a two-digit number
+    in GHz with leading 0 if necessary. The polarization is after the frequency if order is 'fp' and before if order is 'pf'.
+"""
 
     if frequency is None:
-        frequency_str = ""
+        frequency_str = ''
     else:
-        frequency_str = [f"{int(np.round(f / 1e9)):02d}" for f in frequency]
+        frequency_str = ['%02i' % np.round(f / 1e9) for f in frequency]
 
-    if order == "fp":
-
+    if order == 'fp':
         def channel_name(freq_str, pola_inc, pola_ref):
             return str(freq_str) + str(pola_inc) + str(pola_ref)
-    elif order == "pf":
-
+    elif order == 'pf':
         def channel_name(freq_str, pola_inc, pola_ref):
             return str(pola_inc) + str(pola_ref) + str(freq_str)
     else:
-        raise SMRTError("order must be fp or pf")
+        raise SMRTError('order must be fp or pf')
 
-    channel_map = {
-        channel_name(freq_str, pola_inc, pola_refl): dict(
-            frequency=freq, polarization_inc=pola_inc, polarization=pola_refl
-        )
-        for freq_str, freq in zip(frequency_str, frequency)
-        for pola_inc in polarization
-        for pola_refl in polarization
-    }
+    channel_map = {channel_name(freq_str, pola_inc, pola_refl): dict(frequency=freq, polarization_inc=pola_inc, polarization=pola_refl)
+                   for freq_str, freq in zip(frequency_str, frequency) for pola_inc in polarization for pola_refl in polarization}
 
     return channel_map
 
 
-def active(
-    frequency,
-    theta_inc,
-    theta=None,
-    phi=None,
-    polarization_inc=None,
-    polarization=None,
-    channel_map=None,
-    name=None,
-):
-    """
-    Return a generic configuration for active microwave sensor.
+def active(frequency, theta_inc, theta=None, phi=None, polarization_inc=None, polarization=None, channel_map=None, name=None):
+    """ Configuration for active microwave sensor.
 
     Return a :py:class:`Sensor` for a radar with given frequency, incidence and viewing angles and polarization
 
-    If polarizations are not specified, quad-pol is the default (VV, VH, HV and HH). If the angle of incident radiation
-    is not specified, *backscatter* will be simulated
+    If polarizations are not specified, quad-pol is the default (VV, VH, HV and HH).
+    If the angle of incident radiation is not specified, *backscatter* will be simulated
 
-    Args:
-        frequency: frequency in Hz.
+    :param frequency: frequency in Hz
+    :param theta_inc: incident angle in degrees from the vertical
+    :param theta: viewing zenith angle in degrees from the vertical. By default, it is equal to theta_inc which corresponds
+        to the backscatter direction
+    :param phi: viewing azimuth angle in degrees from the incident direction. By default, it is pi which corresponds
+        to the backscatter direction
+    :param polarization_inc: list of polarizations of the incidence wave ('H' or 'V' or both.)
+    :type polarization_inc: list of 1-character strings
+    :param polarization: list of viewing polarizations ('H' or 'V' or both)
+    :type polarization: list of 1-character strings
+    :param channel_map: map channel names (keys) to configuration (values). A configuration is a dict with frequency, polarization and other
+        such parameters to be used by Result to select the results.
+    :type channel_map: dict
+    :param name: name of the sensor
+    :type name: string
 
-        theta_inc: incident angle in degrees from the vertical.
+    :returns: :py:class:`Sensor` instance
 
-        theta: viewing zenith angle in degrees from the vertical. By default, it is equal to theta_inc which corresponds
-            to the backscatter direction.
+    **Usage example:**
 
-        phi: viewing azimuth angle in degrees from the incident direction. By default, it is pi which corresponds
-            to the backscatter direction.
-
-        polarization_inc: list of polarizations of the incidence wave ('H' or
-            'V' or both).
-
-        polarization: list of viewing polarizations ('H' or 'V' or both).
-
-        channel_map (dict, optional): map channel names (keys) to configuration (values). A
-            configuration is a dict with frequency, polarization and other
-            such parameters to be used by Result to select the results.
-
-        name (string, optional): name of the sensor
-
-    Returns:
-        py:class:`Sensor` instance
-
-        **Usage example:**
-
-        ::
+    ::
 
         from smrt import sensor_list
         scatterometer = sensor_list.active(frequency=18e9, theta_inc=50)
         scatterometer = sensor_list.active(18e9, 50, 50, 0, "V", "V")
         scatterometer = sensor_list.active([18e9,36.5e9], theta=50, theta_inc=50, polarization_inc=["V", "H"], polarization=["V", "H"])
+
     """
 
     # if polarization is None or polarization == '4P':
@@ -179,21 +133,14 @@ def active(
         phi = 180.0
 
     if polarization is None:
-        polarization = ["V", "H"]
+        polarization = ['V', 'H']
 
     if polarization_inc is None:
-        polarization_inc = ["V", "H"]
+        polarization_inc = ['V', 'H']
 
-    sensor = Sensor(
-        frequency,
-        theta_inc_deg=theta_inc,
-        theta_deg=theta,
-        phi_deg=phi,
-        polarization_inc=polarization_inc,
-        polarization=polarization,
-        channel_map=channel_map,
-        name=name,
-    )
+    sensor = Sensor(frequency, theta_inc_deg=theta_inc, theta_deg=theta, phi_deg=phi,
+                    polarization_inc=polarization_inc, polarization=polarization,
+                    channel_map=channel_map, name=name)
 
     sensor.basic_checks()
 
@@ -201,6 +148,7 @@ def active(
 
 
 def altimeter(channel, **kwargs):
+
     return Altimeter(channel=channel, **kwargs)
 
 
@@ -219,55 +167,38 @@ class SensorBase(object):
 
 
 class Sensor(SensorBase):
+    """ Configuration for sensor.
+        Use of the functions :py:func:`passive`, :py:func:`active`, or the sensor specific functions
+        e.g. :py:func:`amsre` are recommended to access this class.
+
     """
-    This class contains a sensor configuration.
 
-    Use of the functions :py:func:`passive`, :py:func:`active`, or the sensor specific functions
-    e.g. :py:func:`amsre` are recommended to access this class.
-    """
+    def __init__(self, frequency=None, theta_inc_deg=None, theta_deg=None, phi_deg=None,
+                 polarization_inc=None, polarization=None, channel_map=None, name=None, wavelength=None):
+        """ Build a Sensor. Setting theta_inc to None means passive mode
 
-    def __init__(
-        self,
-        frequency=None,
-        theta_inc_deg=None,
-        theta_deg=None,
-        phi_deg=None,
-        polarization_inc=None,
-        polarization=None,
-        channel_map=None,
-        name=None,
-        wavelength=None,
-    ):
-        """
-        Build a Sensor.
-
-        Setting theta_inc to None means passive mode
-
-        Args:
-            frequency: frequency in Hz.
-            theta_inc_deg: zenith angle in degrees of incident radiation emitted from the active sensor.
-            polarization_inc: List of single character (H or V) for the incident wave.
-            theta_deg: zenith angle in degrees at which the observation is made.
-            phi_deg: azimuth angle at which the observation is made.
-            polarization: List of single character (H or V).
-            channel_map: map channel names (keys) to configuration (values). A configuration is a dict with frequency, polarization and other
-                such parameters to be used by Result to select the results.
-            name: name of the sensor.
-            wavelength: wavelength of the sensor. Can be set instead of the frequency.
-        """
+    :param frequency: Microwave frequency in Hz
+    :param theta_inc_deg: zenith angle in degrees of incident radiation emitted from the active sensor
+    :param polarization_inc. List of single character (H or V) for the incident wave
+    :param theta_deg: zenith angle in degrees at which the observation is made
+    :param phi_deg: azimuth angle at which the observation is made
+    :param polarization: List of single character (H or V)
+    :param channel_map: map channel names (keys) to configuration (values). A configuration is a dict with frequency, polarization and other
+        such parameters to be used by Result to select the results.
+    :param name: name of the sensor
+    :param wavelength: wavelength of the sensor. Can be set instead of the frequency.
+"""
         super().__init__()
 
-        if frequency is not None:
-            if wavelength is not None:
-                smrt_warn("Sensor requires either frequency or wavelength argument, not both")
-
-            self.frequency = np.asarray(frequency).squeeze() if isinstance(frequency, Sequence) else frequency
-            self.wavelength = C_SPEED / self.frequency
-        elif wavelength is not None:
-            self.wavelength = np.asarray(wavelength).squeeze() if isinstance(wavelength, Sequence) else wavelength
-            self.frequency = C_SPEED / self.wavelength
+        if frequency is not None and wavelength is not None:
+            smrt_warn("Sensor requires either frequency or wavelength argument, not both")
+        if wavelength is not None:
+            self.wavelength = wavelength
         else:
-            raise SMRTError("Either frequency or wavelength is required")
+            self.frequency = frequency
+
+        if isinstance(self.frequency, Sequence):
+            self.frequency = np.array(self.frequency).squeeze()
 
         self.channel_map = channel_map or dict()
 
@@ -310,50 +241,56 @@ class Sensor(SensorBase):
             self.mu_s = np.cos(self.theta_inc)
 
     @property
+    def wavelength(self):
+        if hasattr(self, "_wls"):
+            return self._wls  # avoid calculation and numerical rounding error when wavelength has been explicitely set
+        else:
+            return C_SPEED / self.frequency
+
+    @wavelength.setter
+    def wavelength(self, wls):
+        self._wls = wls
+        self.frequency = C_SPEED / wls
+
+    @property
     def wavenumber(self):
         return 2 * np.pi / self.wavelength
 
     @property
     def mode(self):
-        """
-        Return the mode of observation: "A" for active or "P" for passive.
-        """
+        """returns the mode of observation: "A" for active or "P" for passive.
+
+"""
 
         if self.theta_inc is None:
-            return "P"
+            return 'P'
         else:
-            return "A"
+            return 'A'
 
     def basic_checks(self):
+
         # Check frequency range. Below 300 MHz is an indication the units may be wrong
         # Not documented as it will not be called by the user.
 
-        frequency_min = np.min(np.atleast_1d(self.frequency))
+        frequency_min = min(np.atleast_1d(self.frequency))
 
         if frequency_min < 300e6:
             # Checks frequency is above 300 MHz
-            smrt_warn("Frequency not in microwave range: check units are Hz")
+            smrt_warn('Frequency not in microwave range: check units are Hz')
 
     def configurations(self):
-        for axis in [
-            "frequency",
-            "theta_inc",
-            "polarization_inc",
-            "theta",
-            "phi",
-            "polarization",
-        ]:
+
+        for axis in ["frequency", "theta_inc", "polarization_inc", "theta", "phi", "polarization"]:
             values = np.atleast_1d(getattr(self, axis))
             if len(values) > 1:
                 yield axis, values
 
     def iterate(self, axis):
-        """
-        Iterate over the configuration for the given axis.
+        """Iterate over the configuration for the given axis.
 
-        Args:
-            axis: one of the attribute of the sensor (frequency, ...) to iterate along
-        """
+        :param axis: one of the attribute of the sensor (frequency, ...) to iterate along
+
+"""
         values = getattr(self, axis)
 
         for v in values:
@@ -363,27 +300,27 @@ class Sensor(SensorBase):
 
 
 class SensorList(SensorBase):
+
     def __init__(self, sensor_list, axis="channel"):
+
         super().__init__()
 
         self.sensor_list = sensor_list
         self.axis = axis
 
         # check uniqueness of axis
-        if axis == "channel":
+        if axis == 'channel':
             self.channel_list = [ch for s in self.sensor_list for ch in s.channel_map]
             a = self.channel_list
             self.channel_map = {ch: s.channel_map[ch] for s in self.sensor_list for ch in s.channel_map}
         else:
             a = [getattr(s, axis) for s in self.sensor_list]
-            self.channel_map = {
-                ch: dict(**s.channel_map[ch], **{axis: getattr(s, axis)}) for s in sensor_list for ch in s.channel_map
-            }
+            self.channel_map = {ch: dict(**s.channel_map[ch], **{axis: getattr(s, axis)}) for s in sensor_list for ch in s.channel_map}
 
         if None in a:
-            raise SMRTError(f"It is required to set '{axis}' value for each sensor")
+            raise SMRTError("It is required to set '%s' value for each sensor" % axis)
         if len(set(a)) != len(a):
-            raise SMRTError(f"It is required to set different '{axis}' values for each sensor")
+            raise SMRTError("It is required to set different '%s' values for each sensor" % axis)
 
     @property
     def channel(self):
@@ -400,60 +337,32 @@ class SensorList(SensorBase):
             yield self.axis, np.array([getattr(s, self.axis) for s in self.sensor_list])
 
     def iterate(self, axis=None):
+
         if axis is not None and axis != self.axis:
             raise SMRTError("SensorList is unable to iterate over a different axis than its axis")
         yield from self.sensor_list
 
 
 class Altimeter(Sensor):
-    """
-    This class contains a configuration for altimeter.
+    """ Configuration for altimeter.
+        Use of the functions :py:func:`altimeter`, or the sensor specific functions
+        e.g. :py:func:`envisat_ra2` are recommended to access this class.
 
-    Use of the functions :py:func:`altimeter`, or the sensor specific functions
-    e.g. :py:func:`envisat_ra2` are recommended to access this class.
     """
 
-    def __init__(
-        self,
-        frequency,
-        altitude,
-        beamwidth,
-        pulse_bandwidth,
-        sigma_p=None,
-        antenna_gain=1,
-        pitch_angle_deg=0,
-        roll_angle_deg=0,
-        beam_asymmetry=0,
-        ngate=1024,
-        nominal_gate=40,
-        theta_inc_deg=0.0,
-        polarization_inc=None,
-        polarization=None,
-        channel=None,
-    ):
+    def __init__(self, frequency, altitude, beamwidth, pulse_bandwidth, sigma_p=None, off_nadir_angle=0, beam_asymmetry=0,
+                 ngate=1024, nominal_gate=40, theta_inc_deg=0., polarization_inc=None, polarization=None, channel=None):
+
         channel_map = {channel: dict()} if channel is not None else dict()
 
-        super().__init__(
-            frequency=frequency,
-            theta_inc_deg=theta_inc_deg,
-            theta_deg=theta_inc_deg,
-            polarization_inc=polarization_inc,
-            polarization=polarization,
-            channel_map=channel_map,
-            phi_deg=180,  # this is important to get backscatter with DORT
-        )
+        super().__init__(frequency=frequency, theta_inc_deg=theta_inc_deg, theta_deg=theta_inc_deg,
+                         polarization_inc=polarization_inc, polarization=polarization, channel_map=channel_map)
+
         self.altitude = altitude
         self.beamwidth = beamwidth
         self.ngate = ngate
         self.pulse_bandwidth = pulse_bandwidth
         self.pulse_sigma = sigma_p if sigma_p is not None else 0.513 / pulse_bandwidth
         self.nominal_gate = nominal_gate
-        self.pitch_angle = np.deg2rad(pitch_angle_deg)
-        self.roll_angle = np.deg2rad(roll_angle_deg)
+        self.off_nadir_angle = off_nadir_angle
         self.beam_asymmetry = beam_asymmetry
-        self.antenna_gain = antenna_gain
-
-    @property
-    def off_nadir_angle(self):
-        # off nadir angle in radians
-        return np.arccos(np.cos(self.pitch_angle) * np.cos(self.roll_angle))

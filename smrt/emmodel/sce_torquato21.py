@@ -1,13 +1,8 @@
 # coding: utf-8
 
-"""
-Computes scattering with the Strong-Contrast Expansion (SCE) from Torquato and Kom 2021.
-This SCE is the "non-local approximation" in Torquato, also called "long range" in Tsang's books.
+"""Compute scattering with the the Strong-Contrast Expansion (SCE) from Torquato and Kom 2021 
+This SCE is the "non-local approximation" in Torquato also called "long range" in Tsang's books
 It applies to scatterer size up to 1 wavelength.
-
-References:
-    - Torquato, S., & Kim, J. (2021). Nonlocal Effective Electromagnetic Wave Characteristics of
-         Composite Media: Beyond the Quasistatic Regime. Physical Review X, 11(2). doi:10.1103/physrevx.11.021002
 """
 
 # Stdlib import
@@ -15,9 +10,8 @@ References:
 # other import
 
 # local import
-from smrt.permittivity.generic_mixing_formula import maxwell_garnett_for_spheres
-
-from .common import AdjustableEffectivePermittivityMixin, derived_EMModel
+from smrt.permittivity.generic_mixing_formula import maxwell_garnett_for_spheres,maxwell_garnett,polder_van_santen
+from .common import AdjustableEffectivePermittivityMixins, derived_EMModel
 from .sce_common import SCEBase
 
 #
@@ -28,25 +22,25 @@ from .sce_common import SCEBase
 
 
 def derived_SCETK21(effective_permittivity_model):
-    """Return a new SCE_ShortRange model with variant from the default SCE_ShortRange.
+    """return a new SCE_ShortRange model with variant from the default SCE_ShortRange.
 
-    Args:
-        effective_permittivity_model: Permittivity mixing formula.
+    :param effective_permittivity_model: permittivity mixing formula.
 
-    Returns:
-        class: A new class inheriting from SCE_ShortRange but with patched methods.
+    :returns a new class inheriting from SCE_ShortRange but with patched methods
     """
 
     return derived_EMModel(SCETK21, effective_permittivity_model)
 
 
-class SCETK21(AdjustableEffectivePermittivityMixin, SCEBase):
+class SCETK21(AdjustableEffectivePermittivityMixins, SCEBase):
+
     """
-    To be documented.
+        To be documented
     """
 
     # default effective_permittivity_model is maxwell_garnett according to the SCE theory
-    effective_permittivity_model = staticmethod(maxwell_garnett_for_spheres)
+    effective_permittivity_model = staticmethod(polder_van_santen)#maxwell_garnett_for_spheres,maxwell_garnett
 
-    def __init__(self, sensor, layer, scaled=True):
+    def __init__(self, sensor, layer, scaled=False):#True (originally scaled=True)
+
         super().__init__(sensor, layer, local=False, symmetrical=False, scaled=scaled)
