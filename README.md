@@ -5,8 +5,7 @@ Snow Microwave Radiative Transfer model
 
 This repository is a modified version of the original [SMRT (Snow Microwave Radiative Transfer) model](https://github.com/smrt-model/smrt) 
 
-SMRT is based on incoherent radiative transfer theory and originally designed for terrestrial snow and sea ice. We adopted and configured SMRT to the case of Enceladus, an icy moon of Saturn for the interpretation of Cassini RADAR observa-
-tions both in active and passive mode. 
+SMRT is based on incoherent radiative transfer theory and originally designed for terrestrial snow and sea ice. We adopted and configured SMRT to the case of Enceladus, an icy moon of Saturn for the interpretation of Cassini RADAR observations both in active and passive mode. 
 
 
 ## Original project
@@ -56,19 +55,19 @@ Python needs to know where the cloned SMRT repository is located.
 Open your shell configuration file:
 
 ```bash
-nano ~/.bashrc
+vi ~/.bashrc
 ```
 
 For users of Zsh (the default shell on modern macOS), use:
 
 ```bash
-nano ~/.zshrc
+vi ~/.zshrc
 ```
 
 Add the following line at the end of the file, replacing the path with the actual absolute path to the cloned repository:
 
 ```bash
-export PYTHONPATH="${PYTHONPATH}:/the/full/path/to/smrt_model"
+export PYTHONPATH="$PYTHONPATH:/the/full/path/to/smrt_model"
 ```
 
 Save the file and reload the configuration:
